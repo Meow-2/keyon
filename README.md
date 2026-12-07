@@ -319,15 +319,19 @@ sendKeys=#1
 - `hotkey`：触发映射的 AHK 热键，支持 `Esc & 1` 这类前缀键组合。
 - `sendKeys`：触发后发送的目标按键串，使用 AHK `Send` 语法，例如 `#1`、`#0`、`#Enter`。
 
+## 回归验证
+
+回归检查分为无桌面自动检查和依赖具体 Windows/输入法/应用的手工检查。运行命令、前置条件、通过标准、版本记录和限制见 [回归验证清单](docs/regression-checklist.md)。
+
 ## 语法检查
 
 修改脚本后，可以先运行静态检查：
 
 ```ps1
-& "$env:USERPROFILE\scoop\apps\autohotkey\current\v2\AutoHotkey64.exe" /ErrorStdOut .\keyon.ahk --check
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\checkAhk.ps1
 ```
 
-该命令只加载脚本并立即退出，用于确认入口文件和依赖模块可被 AutoHotkey v2 正常解析。
+该检查会把脚本、依赖模块和配置复制到临时目录，再用 AutoHotkey v2 加载并立即退出；不会注册快捷键，也不会影响正在运行的 keyon。
 
 ## 构建与开机启动
 
