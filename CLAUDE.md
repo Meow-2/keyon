@@ -25,7 +25,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Enable/disable startup task:**
 ```ps1
-.\scripts\enableAutoStartup.bat   # creates scheduled task \keyon\keyon at login
+.\scripts\enableAutoStartup.bat   # creates current-user task \keyon at login
 .\scripts\disableAutoStartup.bat
 ```
 

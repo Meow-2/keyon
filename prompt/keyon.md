@@ -89,7 +89,7 @@
 当前查看内容：
 
 - 活动窗口标题、进程名、进程 ID、窗口类名、窗口句柄。
-- 可用于 `apps.ini` 的推荐配置：`winTitle=ahk_exe ...`、`target=...`、`processName=...`；用户目录下的 `target` 优先使用 `%LOCALAPPDATA%` 或 `%USERPROFILE%`，避免复制出本机用户名。
+- 可用于 `apps.ini` 的推荐配置：`winTitle=ahk_exe ...`、`target=...`、`processName=...`；用户目录下的 `target` 优先使用 `%LOCALAPPDATA%` 或 `%USERPROFILE%`，避免复制出本机用户名。版本号变化的目录可用单个通配目录段（如 `%PROGRAMFILES%\JetBrains\DataGrip*\bin\datagrip64.exe`）自动选择最高版本；自定义安装位置可用当前用户环境变量配置完整 exe 路径。
 - 可用于 `apps.ini` 的备用 `winTitle` 写法：`winTitle=ahk_class ...`、`winTitle=ahk_id ...`。
 - 活动窗口位置和尺寸。
 - 下方测试输入框的输入法状态：`CN` 或 `EN`。
@@ -165,14 +165,12 @@ PowerShell 中运行：
 
 ## 构建与开机启动
 
-已确认目标：复用上级目录 `AutoKeyMap` 中的构建和开机任务脚本思路，并适配为 `keyon`。
-
 当前脚本：
 
-- `scripts/compile.bat`：构建入口，请求管理员权限后调用同目录 `compile.ps1`。
-- `scripts/compile.ps1`：使用当前用户目录下的 Scoop AutoHotkey v2 编译器路径，停止旧进程，编译 `keyon.ahk` 为 `keyon.exe`，并在成功后重启。
-- `scripts/enableAutoStartup.bat`：请求管理员权限，生成计划任务 XML，并创建计划任务 `\keyon\keyon`。
-- `scripts/disableAutoStartup.bat`：请求管理员权限，删除计划任务 `\keyon\keyon`。
+- `scripts/compile.bat`：以当前账户调用 `compile.ps1`，不主动提权。
+- `scripts/compile.ps1`：从 Scoop 默认路径发现 AutoHotkey v2 工具，或读取 `KEYON_AHK_COMPILER` / `KEYON_AHK_BASE` 环境变量；先编译临时文件，再按可执行文件/脚本完整路径和当前用户 SID 清理本安装的 keyon 进程并替换、重启。可用 `KEYON_PREVIOUS_INSTALL_DIR` 指定一次迁移中的旧安装目录。
+- `scripts/enableAutoStartup.bat`：以当前账户调用 `enableAutoStartup.ps1`，运行时生成 UTF-16 XML 并导入最低权限的当前用户登录任务 `\keyon`。
+- `scripts/disableAutoStartup.bat`：删除新任务 `\keyon` 和旧版任务 `\keyon\keyon`，不主动提权。
 
 构建命令：
 
@@ -192,7 +190,9 @@ PowerShell 中运行：
 .\scripts\disableAutoStartup.bat
 ```
 
-`enableAutoStartup.bat` 依赖 `keyon.exe` 已存在，因此应先执行构建。开机任务使用 `HighestAvailable`，所以添加和移除任务时需要管理员权限。
+`enableAutoStartup.bat` 依赖 `keyon.exe` 已存在，因此应先执行构建。计划任务 XML 在系统临时目录生成，动态写入当前 SID、安装目录和当前账户作者信息；XML 使用 UTF-16 编码并通过 `schtasks /Create /XML` 导入，不保存凭据。任务使用 `InteractiveToken` 和 `LeastPrivilege`，只在当前用户登录时启动，不需要提升权限。若遗留的旧版高权限任务无法由当前账户删除，脚本会报告任务路径，需先用有权账户运行禁用脚本。
+
+移动项目目录后应重新运行构建和启用脚本，使开始菜单快捷方式与计划任务都指向新位置。升级同一路径时，编译脚本只结束当前账户从该目录运行的 keyon；迁移旧目录时可在本次会话设置 `KEYON_PREVIOUS_INSTALL_DIR`。其他账户或路径不同的旧进程需从旧账户/安装目录处理。
 
 ## 注册表片段
 

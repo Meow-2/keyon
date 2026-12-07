@@ -1,19 +1,31 @@
-﻿# 编译入口由 Windows PowerShell 5.1 执行；检查编码和语法，不触发编译或进程重启。
-$ErrorActionPreference = "Stop"
+﻿# 构建和任务脚本由 Windows PowerShell 5.1 执行；检查编码与语法，不触发系统变更。
+$ErrorActionPreference = 'Stop'
 $projectDir = Split-Path -Parent $PSScriptRoot
-$compilePath = Join-Path $projectDir "scripts\compile.ps1"
-$scriptBytes = [IO.File]::ReadAllBytes($compilePath)
+$scriptPaths = @(Get-ChildItem (Join-Path $projectDir 'scripts') -Filter '*.ps1' -File | Select-Object -ExpandProperty FullName)
+$scriptPaths += @(Get-ChildItem $PSScriptRoot -Filter '*.ps1' -File | Select-Object -ExpandProperty FullName)
 
-# 中文注释要求 UTF-8 BOM，防止 Windows PowerShell 按系统 ANSI 编码误读。
-if ($scriptBytes.Length -lt 3 -or $scriptBytes[0] -ne 0xEF -or $scriptBytes[1] -ne 0xBB -or $scriptBytes[2] -ne 0xBF) {
-    throw "compile.ps1 must use UTF-8 with BOM for Windows PowerShell 5.1."
+foreach ($scriptPath in $scriptPaths) {
+    $scriptBytes = [IO.File]::ReadAllBytes($scriptPath)
+    # UTF-8 BOM 可防止 Windows PowerShell 5.1 按系统 ANSI 编码误读中文注释。
+    if ($scriptBytes.Length -lt 3) {
+        throw "$scriptPath must use UTF-8 with BOM for Windows PowerShell 5.1."
+    }
+    $bom = [BitConverter]::ToString($scriptBytes[0..2])
+    if ($bom -ne 'EF-BB-BF') {
+        throw "$scriptPath must use UTF-8 with BOM for Windows PowerShell 5.1."
+    }
+
+    $tokens = $null
+    $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count -gt 0) {
+        throw ($parseErrors | Out-String)
+    }
+    Write-Output "PASS: $([IO.Path]::GetFileName($scriptPath)) encoding and syntax."
 }
 
-$tokens = $null
-$parseErrors = $null
-[void][System.Management.Automation.Language.Parser]::ParseFile($compilePath, [ref]$tokens, [ref]$parseErrors)
-if ($parseErrors.Count -gt 0) {
-    throw ($parseErrors | Out-String)
+if (Test-Path -LiteralPath (Join-Path $projectDir 'scripts\keyonTask.xml')) {
+    throw 'The machine-specific scheduled task XML template must not be committed.'
 }
 
-Write-Output "PASS: compile.ps1 encoding and syntax (PowerShell $($PSVersionTable.PSVersion))."
+Write-Output "PASS: startup task XML is generated at runtime (PowerShell $($PSVersionTable.PSVersion))."

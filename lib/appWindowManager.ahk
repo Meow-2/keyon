@@ -321,12 +321,14 @@ class appWindowManager {
   ; 根据配置启动目标应用。
   ; runAsAdmin=false 时通过普通权限 Explorer 代理启动，避免管理员权限的 keyon 把子进程也带成管理员。
   runConfiguredTarget(currentRule, workingDir) {
-    if RegExMatch(currentRule.target, "i)^(?:[a-z]:\\|\\\\)") && !FileExist(currentRule.target) {
-      throw Error("找不到启动目标：" currentRule.target)
+    target := this.resolveConfiguredTarget(currentRule.target)
+
+    if RegExMatch(target, "i)^(?:[a-z]:\\|\\\\)") && !FileExist(target) {
+      throw Error("找不到启动目标：" target)
     }
 
     if currentRule.runAsAdmin {
-      runTarget := currentRule.target
+      runTarget := target
       if (runTarget != "" && SubStr(runTarget, 1, 1) != '"' && InStr(runTarget, " ") && !RegExMatch(runTarget, "i)^[a-z][a-z0-9+.-]*:")) {
         runTarget := '"' runTarget '"'
       }
@@ -339,7 +341,99 @@ class appWindowManager {
       return
     }
 
-    this.shellRun(currentRule.target, currentRule.args, workingDir)
+    this.shellRun(target, currentRule.args, workingDir)
+  }
+
+  ; 支持路径中的单个通配目录，用于选择 JetBrains 等版本化安装目录中的最新版本。
+  ; 如自定义安装根目录，可在 apps.ini 中改用环境变量指向完整 exe 路径。
+  resolveConfiguredTarget(target) {
+    if RegExMatch(target, "i)(?:^|\\)%[A-Z_][A-Z0-9_]*%") {
+      throw Error("启动目标包含未解析的环境变量：" target "。请设置该用户环境变量后重新启动 keyon。")
+    }
+
+    parts := StrSplit(target, "\")
+    wildcardIndex := 0
+    for index, part in parts {
+      if RegExMatch(part, "[*?]") {
+        wildcardIndex := index
+        break
+      }
+    }
+
+    if !wildcardIndex {
+      return target
+    }
+
+    if (wildcardIndex = 1) {
+      throw Error("通配启动路径必须包含盘符或父目录：" target)
+    }
+
+    parentPath := parts[1]
+    Loop (wildcardIndex - 2) {
+      parentPath .= "\" parts[A_Index + 1]
+    }
+    searchPattern := parentPath "\" parts[wildcardIndex]
+    searchMode := wildcardIndex < parts.Length ? "D" : "F"
+    bestPath := ""
+    bestName := ""
+    bestModified := ""
+
+    Loop Files, searchPattern, searchMode {
+      candidatePath := A_LoopFileFullPath
+      Loop (parts.Length - wildcardIndex) {
+        candidatePath .= "\" parts[wildcardIndex + A_Index]
+      }
+
+      candidateAttributes := FileExist(candidatePath)
+      if (!candidateAttributes || InStr(candidateAttributes, "D")) {
+        continue
+      }
+
+      comparison := bestPath = "" ? 1 : this.compareVersionNames(A_LoopFileName, bestName)
+      if (comparison > 0 || (comparison = 0 && A_LoopFileTimeModified > bestModified)) {
+        bestPath := candidatePath
+        bestName := A_LoopFileName
+        bestModified := A_LoopFileTimeModified
+      }
+    }
+
+    if (bestPath = "") {
+      throw Error("找不到匹配的启动目标：" target "。请检查安装目录，或将 target 配置为实际 exe 路径。")
+    }
+
+    return bestPath
+  }
+
+  ; 比较版本目录名中的数字序列；相同版本再按目录名排序以获得稳定结果。
+  compareVersionNames(left, right) {
+    leftNumbers := this.getVersionNumbers(left)
+    rightNumbers := this.getVersionNumbers(right)
+    maxLength := Max(leftNumbers.Length, rightNumbers.Length)
+
+    Loop maxLength {
+      leftNumber := A_Index <= leftNumbers.Length ? leftNumbers[A_Index] : 0
+      rightNumber := A_Index <= rightNumbers.Length ? rightNumbers[A_Index] : 0
+      if (leftNumber > rightNumber) {
+        return 1
+      }
+      if (leftNumber < rightNumber) {
+        return -1
+      }
+    }
+
+    return StrCompare(left, right, false)
+  }
+
+  ; 从目录名提取版本号数字，便于按 2026.10 高于 2026.2 的规则比较。
+  getVersionNumbers(name) {
+    numbers := []
+    numericText := RegExReplace(name, "[^0-9]+", ".")
+    for numberText in StrSplit(numericText, ".") {
+      if (numberText != "") {
+        numbers.Push(numberText + 0)
+      }
+    }
+    return numbers
   }
 
   ; 通过桌面 Explorer 的 ShellExecute 启动程序。

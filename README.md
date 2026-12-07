@@ -10,7 +10,7 @@
 - PowerShell
 - AutoHotkey v2
 
-当前脚本按 Scoop 的 AutoHotkey v2 安装路径运行：
+脚本默认发现 Scoop 下的 AutoHotkey v2；如果工具安装在其他位置，可通过 `KEYON_AHK_COMPILER` 和 `KEYON_AHK_BASE` 指定编译器与 v2 基础可执行文件。运行 `.ahk` 源码时，请使用本机 AutoHotkey v2 的实际路径：
 
 ```ps1
 & "$env:USERPROFILE\scoop\apps\autohotkey\current\v2\AutoHotkey64.exe"
@@ -99,7 +99,7 @@ runAsAdmin=false
 - `wakeHotkey`：应用自己的呼出快捷键。可选，主要用于微信、QQ 等托盘应用。例如 `^!w` 表示 `Ctrl + Alt + W`。
 - `detectHidden`：是否额外查找隐藏窗口。可选，省略时默认 `false`。普通应用不建议开启，只有窗口被隐藏且普通查找找不到时再设为 `true`。
 - `waitSeconds`：启动或呼出应用后等待窗口出现的秒数。可选，省略时默认 `3`。应用启动较慢时可以调大，例如 `5` 或 `8`。
-- `runAsAdmin`：是否以管理员权限启动该应用。可选，省略时默认 `false`。由于 `keyon.exe` 通常以管理员权限运行，`false` 会通过普通权限 Explorer 代理启动，避免把浏览器、编辑器、终端等应用也带成管理员进程；只有确实需要管理权限的目标才设为 `true`。
+- `runAsAdmin`：是否以管理员权限启动该应用。可选，省略时默认 `false`。正常情况下 keyon 以当前用户权限运行；如果用户手动以管理员权限启动 keyon，`false` 会通过普通权限 Explorer 代理启动，只有确实需要管理权限的目标才设为 `true`。
 
 Microsoft Store / MSIX 应用不要使用带版本号的 `C:\Program Files\WindowsApps\...` 路径，因为应用更新后该目录会变化。应从 `Get-StartApps` 查询稳定的 AppID，并使用 `shell:AppsFolder\AppID`，例如 ChatGPT 可配置为：
 
@@ -118,6 +118,24 @@ runAsAdmin=false
 target=%USERPROFILE%\scoop\apps\obsidian\current\Obsidian.exe
 target=%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe
 ```
+
+Scoop 安装在自定义根目录时，可将 `target` 改为 `%SCOOP%\apps\...\current\...`（前提是当前用户环境中设置了 `SCOOP`），或使用自定义环境变量指向实际 exe。
+
+JetBrains 的安装目录通常含有版本号。默认配置使用 `%PROGRAMFILES%\JetBrains\DataGrip*\...` 和 `%PROGRAMFILES%\JetBrains\IntelliJ IDEA*\...`；keyon 会在该目录下选择版本号最高的匹配安装。如果安装在其他根目录，或需要指定 IntelliJ 的某个版本/版本类型，可把 `target` 改成环境变量，例如：
+
+```ini
+target=%KEYON_DATAGRIP_EXE%
+```
+
+然后在当前用户环境中设置可执行文件的完整路径，并重新启动 keyon：
+
+```powershell
+$path = 'D:\Apps\DataGrip\bin\datagrip64.exe'
+[Environment]::SetEnvironmentVariable('KEYON_DATAGRIP_EXE', $path, 'User')
+$env:KEYON_DATAGRIP_EXE = $path
+```
+
+然后从设置了该变量的 PowerShell 启动 keyon，或注销并重新登录后再重启 keyon。版本发现支持一个带 `*` 或 `?` 的路径目录段；需要自定义位置时优先使用上述环境变量，避免依赖安装器布局。
 
 如果本地绝对路径不存在，keyon 会显示非模态通知并结束本次启动，不会用错误对话框阻塞其他快捷键。
 
@@ -337,15 +355,34 @@ sendKeys=#1
 .\scripts\compile.bat
 ```
 
-`scripts\compile.bat` 会请求管理员权限，然后调用 `scripts\compile.ps1`。编译流程：
+`scripts\compile.bat` 以当前账户运行，不请求管理员权限，然后调用 `scripts\compile.ps1`。编译流程：
 
-1. 使用当前用户目录下的 Scoop AutoHotkey 路径：`%USERPROFILE%\scoop\apps\autohotkey\current\Compiler\Ahk2Exe.exe` 和 `%USERPROFILE%\scoop\apps\autohotkey\current\v2\AutoHotkey64.exe`。
-2. 停止正在运行的 `keyon.exe`。
-3. 将 `keyon.ahk` 编译为 `keyon.exe`。
-4. 编译成功后，在运行脚本的当前用户开始菜单“程序”目录创建或更新 `Keyon.lnk`，目标和图标指向本项目的 `keyon.exe`，工作目录为项目根目录。创建失败会输出警告，但仍继续启动程序。
-5. 重新启动 `keyon.exe`。
+1. 默认从 `%SCOOP%` 或 `%USERPROFILE%\scoop` 查找 Scoop 的 AutoHotkey v2 编译器和基础程序。
+2. 先编译到项目目录中的临时文件；只有编译成功后才替换 `keyon.exe`。
+3. 更新当前用户开始菜单中的 `Keyon.lnk`，然后启动新程序。
 
-快捷方式供 uTools 的应用搜索识别，输入 `keyon` 即可搜索启动。若暂未出现，可重启 uTools 后重试。项目移动后需重新编译，以更新快捷方式中的路径；删除项目时可手动移除该快捷方式。若使用其他管理员账户运行编译脚本，快捷方式会写入该管理员账户的开始菜单。
+安装目录由 `scripts\compile.ps1` 的所在目录自动确定；把项目放到当前账户可写的位置即可，不需要改脚本中的固定目录。移动安装目录后重新编译并启用启动任务，两个入口都会更新到新路径。若安装在受保护目录，普通权限编译会明确报写入失败；建议放到用户目录，或由有写入权限的账户执行。
+
+如只需生成并替换 `keyon.exe`，可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\compile.ps1 -BuildOnly`；它仍会按精确身份停止本目录的 keyon，但跳过开始菜单更新和自动重启。
+
+如果工具安装路径不同，可在当前用户环境变量中设置编译器和 v2 基础程序的完整路径：
+
+```powershell
+[Environment]::SetEnvironmentVariable('KEYON_AHK_COMPILER', 'D:\Tools\AutoHotkey\Compiler\Ahk2Exe.exe', 'User')
+[Environment]::SetEnvironmentVariable('KEYON_AHK_BASE', 'D:\Tools\AutoHotkey\v2\AutoHotkey64.exe', 'User')
+```
+
+设置后重新打开 PowerShell。编译器只会结束当前用户从本安装目录运行的 `keyon.exe`，或命令行明确指向本目录 `keyon.ahk` 的 AutoHotkey 进程；同名的其他程序和其他账户进程会被跳过。迁移目录时，先在新目录编译；如需在升级时同时结束旧目录中的 keyon，可在本次 PowerShell 会话中临时设置 `KEYON_PREVIOUS_INSTALL_DIR`：
+
+```powershell
+$env:KEYON_PREVIOUS_INSTALL_DIR = 'D:\OldTools\keyon'
+.\scripts\compile.bat
+Remove-Item Env:\KEYON_PREVIOUS_INSTALL_DIR
+```
+
+`KEYON_PREVIOUS_INSTALL_DIR` 只用于一次迁移检查，不会写入用户环境。脚本通过进程可执行文件/脚本完整路径和当前账户 SID 确认身份，不会再按 `MuxKey`、`mine-key` 等进程名批量结束程序。若旧版安装不在当前目录且未配置旧目录，升级前请从旧安装目录关闭旧实例。
+
+快捷方式供 uTools 的应用搜索识别，输入 `keyon` 即可搜索启动。若暂未出现，可重启 uTools 后重试。项目移动后需重新编译，以更新快捷方式中的路径；快捷方式写入实际运行编译脚本的账户开始菜单。删除项目时可手动移除该快捷方式。
 
 编译成功后，可以添加开机启动任务：
 
@@ -353,7 +390,7 @@ sendKeys=#1
 .\scripts\enableAutoStartup.bat
 ```
 
-该脚本会请求管理员权限，创建计划任务 `\keyon\keyon`，在用户登录时以 `HighestAvailable` 权限运行 `keyon.exe`。
+该脚本以当前账户创建计划任务 `\keyon`，在该账户登录时用交互令牌以最低权限运行 `keyon.exe`。XML 在运行时生成到临时目录，使用当前用户 SID、当前项目路径和 UTF-16 编码，不在仓库保存个人 SID 或绝对路径，也不保存账户密码。任务工作目录和程序路径都从脚本所在目录计算，因此项目移动后重新运行启用脚本即可更新任务。
 
 移除开机启动任务：
 
@@ -361,7 +398,20 @@ sendKeys=#1
 .\scripts\disableAutoStartup.bat
 ```
 
-`disableAutoStartup.bat` 同样会在需要时请求管理员权限。注意：`enableAutoStartup.bat` 依赖已存在的 `keyon.exe`，因此应先运行 `scripts\compile.bat`。
+`disableAutoStartup.bat` 删除新任务 `\keyon` 和旧版任务 `\keyon\keyon`，重复运行安全。两脚本都不主动提权；如果系统策略不允许当前账户注册或删除任务，会显示任务路径及 Task Scheduler 错误。启用前需要先运行 `scripts\compile.bat`。启用脚本会在新任务导入成功后清理旧版任务；若旧任务权限不允许删除，按提示运行禁用脚本清理后再启用。
+
+禁用启动任务只移除计划任务，不会删除 `keyon.exe` 或开始菜单快捷方式；删除整个安装目录前，先运行禁用脚本并手动移除 `Keyon.lnk`。
+
+可用以下命令验证 PowerShell 编码/语法、精确进程匹配，以及临时计划任务的 XML 导入、重复导入升级和卸载流程：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\compileSyntax.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\compileSafety.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\taskStartup.ps1
+& "$env:USERPROFILE\scoop\apps\autohotkey\current\v2\AutoHotkey64.exe" /ErrorStdOut .\tests\appPathDiscovery.ahk
+```
+
+`taskStartup.ps1` 会创建并删除一个随机命名的当前用户任务，不触碰正式的 `\keyon` 任务。`appPathDiscovery.ahk` 会在临时目录创建模拟版本路径，验证数字版本选择和缺失路径错误，结束后清理临时文件。
 
 ## 注册表片段
 
