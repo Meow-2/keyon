@@ -319,6 +319,84 @@ sendKeys=#1
 - `hotkey`：触发映射的 AHK 热键，支持 `Esc & 1` 这类前缀键组合。
 - `sendKeys`：触发后发送的目标按键串，使用 AHK `Send` 语法，例如 `#1`、`#0`、`#Enter`。
 
+## 配置字段默认值与校验
+
+启动和构建都会检查 `config/` 下四个 INI 文件。字段名和 section 名不区分大小写；未知 section、未知字段、重复 section/字段和非 `key=value` 配置行都会报错。错误会显示文件、行号、section、字段、问题和修复建议。
+
+配置校验错误会阻止脚本启动，也会阻止构建替换 `keyon.exe`。配置内重复或重叠的热键、无效 AHK 热键、无效正则、字段类型错误和越界数值均按错误处理。缺失的配置文件安全地按空配置运行，并显示提醒。已经配置的本地绝对启动目标若不存在，则只停用该规则的启动目标；仍保留窗口匹配和聚焦能力，并提示更新路径。若路径中环境变量无法展开，则阻止启动。
+
+### `apps.ini`
+
+每个 section 表示一条应用规则。启用的规则必须有 `hotkey`，并至少填写 `winTitle` 或 `target`。
+
+| 字段 | 默认值 | 校验与说明 |
+| --- | --- | --- |
+| `enabled` | `true` | 布尔值：`true/false`、`yes/no`、`on/off`、`1/0`。 |
+| `hotkey` | 无 | 启用规则必填；使用 AutoHotkey v2 热键语法。 |
+| `winTitle` | 空 | AHK 窗口匹配表达式；当 `matchMode=regex` 时必须是有效正则。 |
+| `matchMode` | `contains` | `contains`、`exact`、`startsWith`、`regex`，也接受代码兼容的简写。 |
+| `target` | 空 | 启动命令、URI 或路径。环境变量会展开；本地绝对路径及带目录分隔符的相对路径必须存在，否则规则降级为仅聚焦已有窗口；若没有 `winTitle`，该应用规则会停用。 |
+| `args` | 空 | 启动参数；支持环境变量。 |
+| `workingDir` | 空 | 工作目录；如填写本地绝对路径，目录必须存在。 |
+| `processName` | 空 | 后台进程名。 |
+| `wakeHotkey` | 空 | 发送给已运行后台应用的按键串。 |
+| `detectHidden` | `false` | 布尔值。 |
+| `waitSeconds` | `3` | 秒，范围 `0–120`。 |
+| `runAsAdmin` | `false` | 布尔值。 |
+
+### `ime.ini`
+
+| section / 字段 | 默认值 | 校验与说明 |
+| --- | --- | --- |
+| `[general] enabled` | `true` | 布尔值；关闭后不注册输入法热键或应用默认状态轮询。 |
+| `[general] profile` | `microsoftPinyin` | `microsoftPinyin`、`wechatInput`、`doubaoInput`；兼容代码已有别名。 |
+| `[general] switchMethod` | 按 profile 决定 | `dll`、`lShift`、`rShift`、`ctrlSpace`；`doubaoInput` 默认 `lShift`，其他档默认 `dll`。 |
+| `[general] checkTimeout` | `500` | 毫秒整数，范围 `1–10000`。 |
+| `[general] cnConversionMode` | 按 profile 决定 | 无符号 32 位整数，范围 `0–4294967295`；微软拼音默认 `1025`，微信和豆包输入法默认 `1`。 |
+| `[appDefaults] enabled` | `false` | 布尔值。 |
+| `[appDefaults] interval` | `100` | 毫秒整数，范围 `50–60000`。 |
+| `[appDefaults] focusDelay` | `80` | 毫秒整数，范围 `0–60000`。 |
+| `[hotkey.*] enabled` | `true` | 布尔值。 |
+| `[hotkey.*] hotkey` | 无 | 启用规则必填；使用 AHK v2 热键语法。 |
+| `[hotkey.*] targetState` | 无 | 启用规则必填：`CN`、`EN` 或 `TOGGLE`；兼容代码已有别名。 |
+| `[hotkey.*] processNames` | 空 | 进程名列表，可用 `|`、逗号或分号分隔；空值表示全局生效。 |
+| `[hotkey.*] passThrough` | `false` | 布尔值。 |
+| `[hotkey.*] switchMethod` | `[general] switchMethod` | 可省略；显式值须为受支持的切换方式。 |
+| `[hotkey.*] sendAfterSwitch` | 空 | 切换后发送的 AHK `Send` 按键串。 |
+| `[appDefault.toEnglish/toChinese] enabled` | `true` | 布尔值。 |
+| `[appDefault.toEnglish/toChinese] processNames` | 空 | 空值不创建该组规则；非空时列出匹配进程名。 |
+| `[appDefault.toEnglish/toChinese] switchMethod` | `[general] switchMethod` | 可省略；显式值须为受支持的切换方式。 |
+
+输入法切换方式别名兼容 `leftShift`、`rightShift`、`ctrl+space` 和 `controlspace`。热键 section 名须以 `hotkey.` 开头。
+
+### `wintools.ini`
+
+| section / 字段 | 默认值 | 校验与说明 |
+| --- | --- | --- |
+| `[windowInfo] enabled` | `false` | 布尔值。 |
+| `[windowInfo] hotkey` | 空 | `enabled=true` 时必填；使用 AHK v2 热键语法。 |
+| `[windowInfo] copyToClipboard` | `true` | 布尔值。 |
+| `[windowControl] enabled` | `false` | 布尔值。 |
+| `[windowControl] closeHotkey` | 空 | 可选热键；启用窗口管理时至少配置一个窗口管理热键。 |
+| `[windowControl] nextHotkey` | 空 | 可选热键。 |
+| `[windowControl] previousHotkey` | 空 | 可选热键。 |
+| `[windowControl] switchMode` | `managed` | `managed` 或 `system`；代码兼容 `alttab`、`windows`。 |
+| `[windowControl] waitSeconds` | `1` | 秒，范围 `0–120`。 |
+| `[windowControl] previewSeconds` | `0.6` | 秒，范围 `0–60`；`0` 关闭预览。 |
+| `[windowControl] previewMaxItems` | `8` | 整数，范围 `1–50`。 |
+| `[windowControl] previewFontSize` | `16` | 整数，范围 `6–72`。 |
+| `[windowControl] previewWidth` | `760` | 像素，范围 `200–2000`。 |
+
+### `keymap.ini`
+
+| section / 字段 | 默认值 | 校验与说明 |
+| --- | --- | --- |
+| `[keyMap.*] enabled` | `true` | 布尔值。 |
+| `[keyMap.*] hotkey` | 无 | 启用规则必填；使用 AHK v2 热键语法。 |
+| `[keyMap.*] sendKeys` | 无 | 启用规则必填；发送给前台应用的 AHK `Send` 按键串。 |
+
+启用中的快捷键会跨四个配置文件统一检查。冲突诊断会同时指出两处配置位置；改变修饰键顺序或大小写不会绕过重复检测。无效配置不会被静默改成读取器默认值。
+
 ## 语法检查
 
 修改脚本后，可以先运行静态检查：
@@ -328,6 +406,14 @@ sendKeys=#1
 ```
 
 该命令只加载脚本并立即退出，用于确认入口文件和依赖模块可被 AutoHotkey v2 正常解析。
+
+运行配置验收用例：
+
+```ps1
+pwsh -NoProfile -File .\tests\configValidation.ps1
+```
+
+该脚本检查当前仓库配置、有效正则、无效字段和正则、热键语法及冲突，并确认错误会阻止入口启动；需要 AutoHotkey v2。
 
 ## 构建与开机启动
 
@@ -340,10 +426,11 @@ sendKeys=#1
 `scripts\compile.bat` 会请求管理员权限，然后调用 `scripts\compile.ps1`。编译流程：
 
 1. 使用当前用户目录下的 Scoop AutoHotkey 路径：`%USERPROFILE%\scoop\apps\autohotkey\current\Compiler\Ahk2Exe.exe` 和 `%USERPROFILE%\scoop\apps\autohotkey\current\v2\AutoHotkey64.exe`。
-2. 停止正在运行的 `keyon.exe`。
-3. 将 `keyon.ahk` 编译为 `keyon.exe`。
-4. 编译成功后，在运行脚本的当前用户开始菜单“程序”目录创建或更新 `Keyon.lnk`，目标和图标指向本项目的 `keyon.exe`，工作目录为项目根目录。创建失败会输出警告，但仍继续启动程序。
-5. 重新启动 `keyon.exe`。
+2. 运行无单实例副作用的 `scripts\validateConfig.ahk`；配置错误会在停止旧实例或覆盖 `keyon.exe` 前终止构建。
+3. 停止正在运行的 `keyon.exe`。
+4. 将 `keyon.ahk` 编译为 `keyon.exe`。
+5. 编译成功后，在运行脚本的当前用户开始菜单“程序”目录创建或更新 `Keyon.lnk`，目标和图标指向本项目的 `keyon.exe`，工作目录为项目根目录。创建失败会输出警告，但仍继续启动程序。
+6. 重新启动 `keyon.exe`。
 
 快捷方式供 uTools 的应用搜索识别，输入 `keyon` 即可搜索启动。若暂未出现，可重启 uTools 后重试。项目移动后需重新编译，以更新快捷方式中的路径；删除项目时可手动移除该快捷方式。若使用其他管理员账户运行编译脚本，快捷方式会写入该管理员账户的开始菜单。
 

@@ -30,6 +30,7 @@ if (-not (Test-IsAdmin)) {
 
 $projectDir = Split-Path -Parent $PSScriptRoot
 $sourceFile = Join-Path $projectDir "keyon.ahk"
+$configValidationScript = Join-Path $PSScriptRoot "validateConfig.ahk"
 $outputFile = Join-Path $projectDir "keyon.exe"
 $processNames = @("keyon", "MuxKey", "mine-key", "mineKey")
 
@@ -49,6 +50,45 @@ if (-not (Test-Path $ahkBase)) {
 
 if (-not (Test-Path $sourceFile)) {
     Write-Host "Error: source file not found: $sourceFile" -ForegroundColor Red
+    exit 1
+}
+if (-not (Test-Path $configValidationScript)) {
+    Write-Host "Error: configuration validator script not found." -ForegroundColor Red
+    exit 1
+}
+
+# 先用运行时校验器检查配置；失败时不停止旧实例，也不覆盖现有 exe。
+Write-Host "Validating configuration..." -ForegroundColor Cyan
+try {
+    $validationInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $validationInfo.FileName = $ahkBase
+    $validationInfo.Arguments = "/ErrorStdOut `"$configValidationScript`" `"$(Join-Path $projectDir 'config')`""
+    $validationInfo.UseShellExecute = $false
+    $validationInfo.RedirectStandardOutput = $true
+    $validationInfo.RedirectStandardError = $true
+    $validationInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $validationInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+
+    $validationProcess = [System.Diagnostics.Process]::Start($validationInfo)
+    $validationStdoutTask = $validationProcess.StandardOutput.ReadToEndAsync()
+    $validationStderrTask = $validationProcess.StandardError.ReadToEndAsync()
+    $validationProcess.WaitForExit()
+    $validationOutput = $validationStdoutTask.Result
+    $validationError = $validationStderrTask.Result
+
+    if ($validationProcess.ExitCode -ne 0) {
+        Write-Host "Configuration validation failed; build stopped before replacing keyon.exe." -ForegroundColor Red
+        if ($validationOutput) { Write-Host $validationOutput -ForegroundColor Yellow }
+        if ($validationError) { Write-Host $validationError -ForegroundColor Red }
+        exit 1
+    }
+
+    if ($validationOutput) { Write-Host $validationOutput.TrimEnd() -ForegroundColor Green }
+    if ($validationError) { Write-Host $validationError.TrimEnd() -ForegroundColor Yellow }
+}
+catch {
+    Write-Host "Configuration validation could not run; build stopped before replacing keyon.exe." -ForegroundColor Red
+    Write-Host "Verify that the configured AutoHotkey v2 interpreter can be started." -ForegroundColor Red
     exit 1
 }
 

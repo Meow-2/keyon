@@ -23,8 +23,9 @@ class appRule {
 ; 负责读取应用配置、注册快捷键，并在快捷键触发时执行启动、呼出、窗口切换和聚焦。
 class appWindowManager {
   ; 创建配置读取器，并立即读取所有可用应用规则。
-  __New(configPath) {
+  __New(configPath, disabledAppTargets := "") {
     this.config := configReader(configPath)
+    this.disabledAppTargets := IsObject(disabledAppTargets) ? disabledAppTargets : Map()
     this.appRules := this.loadAppRules()
   }
 
@@ -83,6 +84,10 @@ class appWindowManager {
       hotkey := this.config.readText(sectionName, "hotkey")
       winTitle := this.config.readText(sectionName, "winTitle")
       target := this.config.readExpandedText(sectionName, "target")
+      if this.disabledAppTargets.Has(StrLower(sectionName)) {
+        ; 校验器已提示本地目标缺失；保留窗口聚焦能力，但不再尝试启动失效路径。
+        target := ""
+      }
 
       if (hotkey = "" || (winTitle = "" && target = "")) {
         continue

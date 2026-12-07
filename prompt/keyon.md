@@ -136,6 +136,7 @@
 ├── scripts/
 │   ├── compile.bat          # 构建入口，负责提权后调用同目录 compile.ps1
 │   ├── compile.ps1          # 编译 keyon.ahk 为 keyon.exe
+│   ├── validateConfig.ahk   # 无单实例副作用的独立配置预检入口
 │   ├── enableAutoStartup.bat # 添加开机计划任务
 │   └── disableAutoStartup.bat # 删除开机计划任务
 ├── registry/
@@ -170,7 +171,7 @@ PowerShell 中运行：
 当前脚本：
 
 - `scripts/compile.bat`：构建入口，请求管理员权限后调用同目录 `compile.ps1`。
-- `scripts/compile.ps1`：使用当前用户目录下的 Scoop AutoHotkey v2 编译器路径，停止旧进程，编译 `keyon.ahk` 为 `keyon.exe`，并在成功后重启。
+- `scripts/compile.ps1`：使用当前用户目录下的 Scoop AutoHotkey v2 编译器路径，先用 `scripts/validateConfig.ahk` 检查配置；只有检查通过后才停止旧进程、编译 `keyon.ahk` 为 `keyon.exe`，并在成功后重启。
 - `scripts/enableAutoStartup.bat`：请求管理员权限，生成计划任务 XML，并创建计划任务 `\keyon\keyon`。
 - `scripts/disableAutoStartup.bat`：请求管理员权限，删除计划任务 `\keyon\keyon`。
 
@@ -358,9 +359,20 @@ sendKeys=#1
 - `hotkey`：触发映射的 AHK 热键。
 - `sendKeys`：触发后发送的目标按键串，使用 AHK `Send` 语法。
 
+## 配置校验与诊断
+
+启动和构建前统一检查 `config/apps.ini`、`config/ime.ini`、`config/wintools.ini` 和 `config/keymap.ini`。字段/defaults 和数值范围见 README 的“配置字段默认值与校验”。未知 section 或字段、重复 section 或字段、格式错误行、类型错误、无效枚举、越界数值、无效正则和启用热键冲突都属于错误；诊断必须指出配置文件、行号、section、字段、问题和修复建议。错误阻止脚本启动，也阻止构建替换当前程序；配置值不得被静默转换为默认值。
+
+缺失的 INI 文件按空配置安全运行，并提示用户。应用规则的本地绝对 `target` 或包含路径分隔符的相对 `target` 不存在时，保留该规则查找和聚焦已存在窗口的能力，清空仅用于启动的目标并提示更新路径；如果没有 `winTitle`，则停用整条规则。无法展开的环境变量和不存在的 `workingDir` 属于错误。诊断只显示配置位置和操作建议，不回显展开后的绝对路径或其他环境信息。
+
+启用的热键跨四个文件检查，修饰键顺序与大小写规范化后仍须识别相同热键；自定义组合键也须与其前缀键或触发键的单键定义检查重叠。无效 AHK 热键语法在注册前检查，正则只在 `matchMode=regex` 时编译校验。
+
 ## 验收标准
 
 - `keyon.ahk --check` 可以正常退出，表示脚本语法和引用文件可加载。
+- 当前四个 INI 配置通过校验；缺失目标路径按已定义的安全降级策略提示。
+- 无效字段、无效正则和跨配置热键冲突都能定位到对应文件、section 和字段；错误退出码非零且阻止启动及构建覆盖。
+- 配置诊断不包含展开后的环境路径或其他无关环境信息。
 - 未配置有效应用时，脚本不应报错。
 - 未配置有效输入法快捷键时，脚本不应报错。
 - 未配置有效工具快捷键时，脚本不应报错。
