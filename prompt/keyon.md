@@ -19,8 +19,8 @@
 当前仓库已包含一组本机可用配置，真实启用状态以 `config/` 下 INI 文件为准：
 
 - 应用快捷键：`Win + M` 打开 Codex；`Win + P` 打开 zditor；`Win + O` 打开 Zed；`Win + Enter` 打开 Windows Terminal；`Win + Ctrl + Enter` 打开管理员 Windows Terminal；`Win + Shift + Enter` 打开 WSL；`Win + N` 打开 Zen Browser；`Win + U` 打开 DataGrip。
-- 输入法热键：`Esc` 在 Windows Terminal 中切到英文；`RAlt` 全局切换中英文。
-- 应用默认输入法状态：Windows Terminal 默认英文；`Weixin.exe`、`WXWork.exe`、`Codex.exe` 默认中文。
+- 输入法热键：`Esc` 在 `WindowsTerminal.exe`、`Code.exe`、`Obsidian.exe` 切到英文后补发 Esc；`RAlt Up` 全局切换中英文。
+- 应用默认输入法状态：`WindowsTerminal.exe`、`Zed.exe`、`zen.exe`、`Obsidian.exe` 默认英文；`Weixin.exe`、`WXWork.exe`、`Codex.exe`、`zditor.exe`、`claude.exe`、`ChatGPT.exe` 默认中文。
 - 工具类快捷键：`Win + X` 查看当前窗口和输入法信息；`Win + Q` 关闭当前窗口；`Win + J` / `Win + K` 使用系统窗口切换。
 - 按键映射：`config/keymap.ini` 当前没有启用未注释的映射规则。
 
@@ -57,7 +57,7 @@
 
 - `microsoftPinyin`：微软拼音。默认使用通用状态检测，切换到中文时的转换码默认值为 `1025`。
 - `wechatInput`：微信输入法。默认使用通用状态检测，切换到中文时的转换码默认值为 `1`。
-- `doubaoInput`：豆包输入法。通过转换码奇偶识别中英文，默认模拟左 Shift 完成实际切换；配置为 `dll` 时也自动回退到左 Shift，避免只改变转换码读数。
+- `doubaoInput`：豆包输入法配置档。通过转换码奇偶识别中英文，默认模拟左 Shift 完成实际切换；配置为 `dll` 时也自动回退到左 Shift，避免只改变转换码读数。
 
 当前支持的目标状态：
 
@@ -76,11 +76,15 @@
 
 每个快捷键可配置 `sendAfterSwitch`：切换逻辑执行后再主动发送指定按键，值使用 AHK `Send` 语法。典型用法是 `hotkey=Esc`、`passThrough=false`、`sendAfterSwitch={Esc}`，表示先切到英文，再发送一次 `Esc`。
 
+`passThrough=false` 且没有 `sendAfterSwitch` 时，如果状态不可读或切换失败，程序应回放原热键。配置 `sendAfterSwitch` 时仍按该字段发送。进程范围应作为热键上下文注册；当前进程不匹配时让系统把原热键传给活动窗口。
+
 如果 `passThrough=true` 且触发键本身就是当前切换方式使用的按键，程序应先等待原按键生效，避免额外模拟同一按键造成二次切换。
 
 活动窗口自动切换通过 `config/ime.ini` 中的 `[appDefaults]`、`[appDefault.toEnglish]` 和 `[appDefault.toChinese]` 配置。实现参考 InputTip 的窗口触发逻辑：周期性检查当前活动窗口的进程名；只有从一个进程切换到另一个进程时才触发。匹配到规则后复用当前输入法切换逻辑，只在当前状态不是目标状态时执行切换。
 
-当前自动切换只支持按进程名配置英文和中文两组默认状态，不支持标题级规则，也不支持 `TOGGLE`，避免配置复杂和窗口切换时产生不可预测的翻转。
+当前自动切换只支持按进程名配置英文和中文两组默认状态，不支持标题级规则，也不支持 `TOGGLE`。同一进程内切换窗口或控件不会触发新的默认状态判断。
+
+输入法和按键映射的运行验证结果、兼容矩阵与规则细分成本记录在 `docs/ime-compatibility.md`；未在该矩阵标为“已验证”的目标应用均保持待验证状态。
 
 ## 信息查看
 
@@ -344,13 +348,15 @@ previewWidth=760
 
 `switchMode=managed` 且 `nextHotkey` / `previousHotkey` 使用 Win 组合键时，预览窗口会在按住 Win 期间持续显示，松开 Win 后立即消失，中间可以继续按对应按键循环切换目标窗口。
 
-按键映射位于 `config/keymap.ini`：
+按键映射位于 `config/keymap.ini`。当前没有启用规则；section 采用 `[keyMap.<名称>]`，需要 `hotkey` 和 `sendKeys`，没有总开关、应用范围或透传字段。已验证示例和后续需求建议见 `docs/ime-compatibility.md`。
+
+可验证的示例：
 
 ```ini
-[keyMap.esc1]
+[keyMap.controlAltLeft]
 enabled=true
-hotkey=Esc & 1
-sendKeys=#1
+hotkey=^!h
+sendKeys={Left}
 ```
 
 字段说明：
@@ -367,6 +373,7 @@ sendKeys=#1
 - 配置有效应用后，按下对应快捷键应按本文档状态表执行。
 - 启动、呼出、切换窗口三条路径最终都应尝试激活目标窗口并获取焦点。
 - 配置有效输入法快捷键后，按下该键应先检测当前状态；如果当前状态不同，再切换到目标状态。
+- 输入法状态不可读或切换失败时，不应吞掉未被配置为替代键的原始热键。
 - 配置有效应用默认输入法状态后，切换到匹配窗口时应先检测当前状态；如果当前状态不同，再切换到该窗口的目标状态。
 - 配置有效信息查看快捷键后，按下该键应显示当前窗口信息和输入法状态。
 - 配置有效窗口管理快捷键后，关闭、上一个窗口、下一个窗口应对普通活动窗口生效。

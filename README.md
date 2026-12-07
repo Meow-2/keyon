@@ -134,6 +134,8 @@ target=%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe
 
 输入法配置位于 `config/ime.ini`。每个状态切换快捷键使用一个 `hotkey.` 开头的 section。
 
+当前配置的运行证据与未覆盖范围见[输入法与按键映射兼容性矩阵](docs/ime-compatibility.md)。
+
 下面示例把 `CapsLock` 配置为切换到英文状态，并拦截 CapsLock 原本的大写锁定作用：
 
 ```ini
@@ -159,11 +161,13 @@ switchMethod=dll
 enabled=true
 hotkey=Esc
 targetState=EN
-processNames=WeChat.exe
+processNames=WindowsTerminal.exe|Code.exe|Obsidian.exe
 passThrough=false
-switchMethod=dll
+switchMethod=lShift
 sendAfterSwitch={Esc}
 ```
+
+当前配置使用同一顺序：先尝试切到英文，再补发 Esc。Windows 11 Notepad 实测中，预编辑时直接透传 Esc 会让随后输入继续进入中文候选；拦截后补发 `{Esc}` 后，随后输入为英文原文。目标应用本身仍需逐一核验，见兼容矩阵。
 
 下面示例把右 Shift 配置为切换到中文状态，并保留右 Shift 原本作用：
 
@@ -212,7 +216,9 @@ switchMethod=dll
 - `targetState`：目标状态，支持 `CN`、`EN`、`TOGGLE`。
 - `processNames`：可选；限制该热键只在多个指定活动窗口进程中生效。用 `|` 分隔多个进程名，例如 `Code.exe|WeChat.exe|Zed.exe`。留空时表示全局生效。
 - `passThrough`：是否保留按键原本作用。`true` 会让按键继续传递给系统或当前应用，`false` 会拦截该按键。
-- `sendAfterSwitch`：切换逻辑执行后主动发送的按键。可选，使用 AHK `Send` 语法，例如 `{Esc}`。需要先切输入法再保留原按键作用时，优先使用 `passThrough=false` 加 `sendAfterSwitch`。
+- `sendAfterSwitch`：切换逻辑执行后主动发送的按键。可选，使用 AHK `Send` 语法，例如 `{Esc}`。需要先切输入法再保留原按键作用时，使用 `passThrough=false` 加 `sendAfterSwitch`。配置此字段后，输入法切换失败时仍会发送这里配置的按键。
+- `passThrough=false` 且未配置 `sendAfterSwitch` 时，若状态不可读或切换失败，程序会回放原热键；若切换方法已经模拟了同一个 Shift 或 Ctrl+Space，则不会重复发送该键。
+- 配置了 `processNames` 的热键使用上下文注册；当前进程不匹配时，热键不会吞掉应用原按键。进程范围仍覆盖该进程的所有窗口和控件。
 - `[appDefaults] enabled`：是否启用按活动窗口自动切换输入法状态。`[appDefault.toEnglish]` 和 `[appDefault.toChinese]` 都没有配置 `processNames` 时不会启动轮询。
 - `[appDefaults] interval`：检查活动窗口变化的间隔，单位毫秒。可选，省略时默认 `100`。
 - `[appDefaults] focusDelay`：检测到窗口变化后等待焦点稳定的延迟，单位毫秒。可选，省略时默认 `80`。
@@ -305,19 +311,25 @@ previewWidth=760
 
 按键映射配置位于 `config/keymap.ini`。
 
-示例：
+`keyMap.*` section 的 `enabled` 默认为 `true`；只有启用且 `hotkey`、`sendKeys` 都非空的 section 才会注册。当前 `config/keymap.ini` 的示例均以分号注释，没有任何生效规则，也没有独立的总开关。
+
+下面示例已在 Windows 11 Notepad 文本框中验证：将光标置于 `ABCDEFG` 末尾，按 `Ctrl+Alt+H`，再输入 `x`，结果为 `ABCDEFxG`。
 
 ```ini
-[keyMap.esc1]
+[keyMap.controlAltLeft]
 enabled=true
-hotkey=Esc & 1
-sendKeys=#1
+hotkey=^!h
+sendKeys={Left}
 ```
 
 字段含义：
 
-- `hotkey`：触发映射的 AHK 热键，支持 `Esc & 1` 这类前缀键组合。
-- `sendKeys`：触发后发送的目标按键串，使用 AHK `Send` 语法，例如 `#1`、`#0`、`#Enter`。
+- `hotkey`：触发映射的 AHK 热键。
+- `sendKeys`：触发后发送的目标按键串，使用 AHK `Send` 语法，例如 `{Left}`、`#1`、`{Enter}`。
+
+按键映射目前全局生效，不支持 `processNames`、窗口标题或控件范围，也没有透传原键的配置项；匹配到映射热键后，原热键会被映射替代。`Esc & 1` 这类自定义组合会把 Esc 变成前缀键，单独 Esc 可能不再执行原本作用，除非另行定义 Esc 规则。
+
+如果需要按应用限制映射，建议下一步复用 IME 的 `processNames` 上下文注册；按标题细分和控件级过滤目前没有经过需求验证，成本与限制见[兼容性矩阵](docs/ime-compatibility.md)。
 
 ## 语法检查
 
@@ -379,8 +391,8 @@ sendKeys=#1
 | 类型 | 当前启用内容 |
 | --- | --- |
 | 应用快捷键 | `Win + M` 打开 Codex；`Win + P` 打开 zditor；`Win + O` 打开 Zed；`Win + Enter` 打开 Windows Terminal；`Win + Ctrl + Enter` 打开管理员 Windows Terminal；`Win + Shift + Enter` 打开 WSL；`Win + N` 打开 Zen Browser；`Win + U` 打开 DataGrip。 |
-| 输入法热键 | `Esc` 在 Windows Terminal 中切到英文；`RAlt` 全局切换中英文。 |
-| 应用默认输入法状态 | Windows Terminal 默认英文；`Weixin.exe`、`WXWork.exe`、`Codex.exe` 默认中文。 |
+| 输入法热键 | `Esc` 在 `WindowsTerminal.exe`、`Code.exe`、`Obsidian.exe` 切到英文后补发 Esc；`RAlt Up` 全局切换中英文。 |
+| 应用默认输入法状态 | `WindowsTerminal.exe`、`Zed.exe`、`zen.exe`、`Obsidian.exe` 默认英文；`Weixin.exe`、`WXWork.exe`、`Codex.exe`、`zditor.exe`、`claude.exe`、`ChatGPT.exe` 默认中文。 |
 | 窗口工具 | `Win + X` 查看当前窗口和输入法信息；`Win + Q` 关闭当前窗口；`Win + J` / `Win + K` 使用系统窗口切换。 |
 | 按键映射 | `config/keymap.ini` 当前没有启用未注释的映射规则。 |
 

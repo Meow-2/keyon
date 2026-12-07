@@ -63,11 +63,21 @@ class imeManager {
 
     for currentRule in this.hotkeyRules {
       hotkeyName := this.buildHotkeyName(currentRule.hotkey, currentRule.passThrough)
+
+      ; 有进程范围的规则注册成上下文热键；当前进程不匹配时，AHK 会让原按键正常传递。
+      if (currentRule.scopeProcessNames.Length > 0) {
+        HotIf(ObjBindMethod(this, "isHotkeyActiveForCurrentWindow", currentRule))
+      } else {
+        HotIf()
+      }
+
       try {
         Hotkey(hotkeyName, ObjBindMethod(this, "handleStateHotkey", currentRule), "On")
         registeredCount += 1
       } catch Error as err {
         MsgBox("输入法快捷键注册失败：" currentRule.name "`n" err.Message, "keyon")
+      } finally {
+        HotIf()
       }
     }
 
@@ -80,11 +90,23 @@ class imeManager {
   ; currentRule 会被继续传入，用于判断 passThrough、切换方式和切换后的补发按键。
   handleStateHotkey(currentRule, *) {
     if !this.isHotkeyActiveForCurrentWindow(currentRule) {
+      ; 窗口在热键命中与回调之间变化时，补发被拦截的原热键。
+      if !currentRule.passThrough {
+        this.sendOriginalHotkey(currentRule)
+      }
       return
     }
 
-    if this.canManageInputState() {
-      this.switchToState(currentRule.targetState, currentRule)
+    canManageState := this.canManageInputState()
+    switchSucceeded := false
+    if canManageState {
+      switchSucceeded := this.switchToState(currentRule.targetState, currentRule)
+    }
+
+    ; passThrough=false 会拦截原热键；输入法状态不可读或切换失败时把原热键送回应用。
+    ; 显式配置 sendAfterSwitch 时按该字段发送，避免同时发送原键和替代键。
+    if (!switchSucceeded && !currentRule.passThrough && currentRule.sendAfterSwitch = "" && this.shouldReplayOriginalHotkey(currentRule, canManageState)) {
+      this.sendOriginalHotkey(currentRule)
     }
 
     this.sendAfterSwitch(currentRule)
@@ -494,7 +516,7 @@ class imeManager {
 
   ; 判断单条输入法热键是否应在当前活动窗口生效。
   ; 未配置 processNames 时保持全局行为；配置后当前进程名命中任一项即生效。
-  isHotkeyActiveForCurrentWindow(currentRule) {
+  isHotkeyActiveForCurrentWindow(currentRule, *) {
     if !IsObject(currentRule) || !IsObject(currentRule.scopeProcessNames) || currentRule.scopeProcessNames.Length = 0 {
       return true
     }
@@ -555,6 +577,119 @@ class imeManager {
     }
 
     SendInput(currentRule.sendAfterSwitch)
+  }
+
+  ; 输入法切换失败时回放被拦截的热键，保留用户原本的编辑或应用操作。
+  ; AHK 热键语法中的修饰符转换为 Send 语法；自定义前缀组合按前缀键再触发键回放。
+  sendOriginalHotkey(currentRule) {
+    if !IsObject(currentRule) {
+      return false
+    }
+
+    sendText := this.getOriginalHotkeySendText(currentRule.hotkey)
+    if (sendText = "") {
+      OutputDebug("keyon: 无法回放输入法热键：" currentRule.hotkey)
+      return false
+    }
+
+    SendInput(sendText)
+    return true
+  }
+
+  ; 如果切换尝试已经模拟了同一个 Shift/Ctrl+Space 触发键，就不再二次回放。
+  ; 这能避免“切换可能已生效但状态读数失败”时把切换键再按一次而抵消结果。
+  shouldReplayOriginalHotkey(currentRule, switchAttempted) {
+    if !switchAttempted {
+      return true
+    }
+
+    switchMethod := IsObject(currentRule) && currentRule.switchMethod != "" ? currentRule.switchMethod : this.switchMethod
+    if this.usesConversionModeStateDetection() && switchMethod = "dll" {
+      switchMethod := "lShift"
+    }
+
+    return !this.hotkeyMatchesSwitchMethod(currentRule.hotkey, switchMethod)
+  }
+
+  ; 把常见 AHK 热键写法转换为 SendInput 字符串。
+  getOriginalHotkeySendText(hotkey) {
+    hotkey := Trim(hotkey)
+    hotkey := StrReplace(StrReplace(StrReplace(hotkey, "~"), "$"), "*")
+
+    if InStr(hotkey, " & ") {
+      hotkeyParts := StrSplit(hotkey, " & ")
+      if (hotkeyParts.Length != 2) {
+        return ""
+      }
+
+      prefixKey := Trim(hotkeyParts[1])
+      triggerKey := Trim(hotkeyParts[2])
+      modifier := this.getSendModifier(prefixKey)
+      if (modifier != "") {
+        return modifier . this.formatKeyForSend(triggerKey)
+      }
+
+      return this.formatKeyForSend(prefixKey) . this.formatKeyForSend(triggerKey)
+    }
+
+    sendModifiers := ""
+    while (hotkey != "") {
+      firstCharacter := SubStr(hotkey, 1, 1)
+      if (firstCharacter = "#" || firstCharacter = "^" || firstCharacter = "!" || firstCharacter = "+") {
+        sendModifiers .= firstCharacter
+        hotkey := SubStr(hotkey, 2)
+      } else {
+        break
+      }
+    }
+
+    hotkey := RegExReplace(hotkey, "i)\s+(up|down)$")
+    if RegExMatch(hotkey, "i)^(ctrl|control)\s*\+\s*(.+)$", &match) {
+      sendModifiers .= "^"
+      hotkey := match[2]
+    } else if RegExMatch(hotkey, "i)^(alt)\s*\+\s*(.+)$", &match) {
+      sendModifiers .= "!"
+      hotkey := match[2]
+    } else if RegExMatch(hotkey, "i)^(shift)\s*\+\s*(.+)$", &match) {
+      sendModifiers .= "+"
+      hotkey := match[2]
+    }
+
+    return sendModifiers . this.formatKeyForSend(hotkey)
+  }
+
+  ; 把 Ctrl、Alt、Shift 或 Win 形式的自定义前缀转换为 Send 修饰符。
+  getSendModifier(keyName) {
+    switch StrLower(Trim(keyName)) {
+      case "ctrl", "control", "lctrl", "lcontrol", "rctrl", "rcontrol":
+        return "^"
+      case "alt", "lalt", "ralt":
+        return "!"
+      case "shift", "lshift", "rshift":
+        return "+"
+      case "win", "lwin", "rwin":
+        return "#"
+      default:
+        return ""
+    }
+  }
+
+  ; Send 语法中单个可打印字符不加括号，特殊键名使用 {KeyName}。
+  formatKeyForSend(keyName) {
+    keyName := Trim(keyName)
+    if (keyName = "") {
+      return ""
+    }
+
+    if (StrLen(keyName) = 1 && RegExMatch(keyName, "^[A-Za-z0-9]$")) {
+      return keyName
+    }
+
+    if (SubStr(keyName, 1, 1) = "{" && SubStr(keyName, -1) = "}") {
+      return keyName
+    }
+
+    return "{" keyName "}"
   }
 
   ; 生成最终传给 AHK Hotkey() 的热键名称。
