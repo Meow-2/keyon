@@ -18,11 +18,13 @@
 
 当前仓库已包含一组本机可用配置，真实启用状态以 `config/` 下 INI 文件为准：
 
-- 应用快捷键：`Win + M` 打开 Codex；`Win + P` 打开 zditor；`Win + O` 打开 Zed；`Win + Enter` 打开 Windows Terminal；`Win + Ctrl + Enter` 打开管理员 Windows Terminal；`Win + Shift + Enter` 打开 WSL；`Win + N` 打开 Zen Browser；`Win + U` 打开 DataGrip。
-- 输入法热键：`Esc` 在 Windows Terminal 中切到英文；`RAlt` 全局切换中英文。
-- 应用默认输入法状态：Windows Terminal 默认英文；`Weixin.exe`、`WXWork.exe`、`Codex.exe` 默认中文。
+- 应用快捷键：`Win + M` `[chatgpt]`（匹配 `ChatGPT.exe`，启动目标为 `shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App`）；`Win + P` Obsidian；`Win + O` Visual Studio Code；`Win + Enter` Windows Terminal；`Win + Ctrl + Enter` 管理员 Windows Terminal；`Win + Shift + Enter` Windows Terminal 中启动 WSL；`Win + N` Zen Browser；`Win + U` DataGrip；`Win + I` IntelliJ IDEA。
+- 输入法热键：`Esc` 在 `WindowsTerminal.exe`、`Code.exe`、`Obsidian.exe` 中切到英文并保留按键原作用；`RAlt Up` 全局切换中英文。两条规则都使用 `lShift` 切换方式。
+- 应用默认输入法状态：英文进程为 `WindowsTerminal.exe`、`Zed.exe`、`zen.exe`、`Obsidian.exe`；中文进程为 `Weixin.exe`、`WXWork.exe`、`Codex.exe`、`zditor.exe`、`claude.exe`、`ChatGPT.exe`。
 - 工具类快捷键：`Win + X` 查看当前窗口和输入法信息；`Win + Q` 关闭当前窗口；`Win + J` / `Win + K` 使用系统窗口切换。
-- 按键映射：`config/keymap.ini` 当前没有启用未注释的映射规则。
+- 按键映射：`config/keymap.ini` 没有启用规则，文件中的映射示例均已注释。
+
+文档维护建议：当前概览由人工对照 INI 更新。后续可增加只读脚本按配置读取器的默认规则解析启用段，生成 README 和本规格文档的快捷键表，并在提交检查中比较生成结果；本次未增加生成流程。
 
 ## 待确认内容
 
@@ -103,7 +105,7 @@
 
 已确认目标：允许通过工具类快捷键管理当前窗口和全局窗口切换。
 
-当前默认配置：
+当前启用的快捷键（`config/wintools.ini`，`switchMode=system`）：
 
 | 快捷键 | 行为 |
 | --- | --- |
@@ -203,13 +205,15 @@ PowerShell 中运行：
 - `registry/exchangeEscCapsLock.reg`：通过 `Keyboard Layout` 的 `Scancode Map` 交换 `Esc` 和 `CapsLock`，写入 `HKLM`，需要管理员权限，通常需要注销或重启后生效。
 - `registry/xiaoHe.reg`：配置当前用户的微软拼音小鹤双拼，写入 `HKCU\Software\Microsoft\InputMethod\Settings\CHS`。
 
+需要启用时，可在项目根目录手动运行 `reg import .\registry\exchangeEscCapsLock.reg` 或 `reg import .\registry\xiaoHe.reg`。导入前者需要管理员权限，会在系统范围交换 `Esc` 与 `CapsLock`，通常需注销或重启后生效；后者只修改当前 Windows 用户的微软拼音设置。
+
 这些文件只负责系统或输入法基础设置；快捷键行为仍以 `config/apps.ini`、`config/ime.ini`、`config/wintools.ini` 和 `config/keymap.ini` 为准。
 
 ## 配置文件
 
 应用快捷键配置位于 `config/apps.ini`。当前实际启用的应用快捷键以该文件内容为准，文档只记录字段含义和行为约束。
 
-后续每个应用使用一个 INI section：
+每个应用使用一个 INI section。下面是字段结构示例，不代表当前启用项；当前快捷键列表见本文件开头，运行时仍以 `config/apps.ini` 为准：
 
 ```ini
 [appName]
@@ -247,21 +251,14 @@ Microsoft Store / MSIX 应用应优先使用 `shell:AppsFolder\包族名!应用I
 
 输入法状态切换配置位于 `config/ime.ini`。当前实际启用状态以该文件内容为准。
 
+以下是文件中当前未注释的生效配置；注释行不会生效：
+
 ```ini
 [general]
 enabled=true
-profile=microsoftPinyin
-switchMethod=dll
+profile=doubaoInput
+switchMethod=lShift
 checkTimeout=500
-
-[hotkey.toEnglish]
-enabled=true
-hotkey=CapsLock
-targetState=EN
-processNames=Code.exe|WeChat.exe
-passThrough=false
-switchMethod=dll
-sendAfterSwitch=
 
 [appDefaults]
 enabled=true
@@ -270,18 +267,34 @@ focusDelay=80
 
 [appDefault.toEnglish]
 enabled=true
-processNames=WindowsTerminal.exe
-switchMethod=dll
+processNames=WindowsTerminal.exe|Zed.exe|zen.exe|Obsidian.exe
+switchMethod=lShift
 
 [appDefault.toChinese]
 enabled=true
-processNames=Weixin.exe|WXWork.exe
-switchMethod=dll
+processNames=Weixin.exe|WXWork.exe|Codex.exe|zditor.exe|claude.exe|ChatGPT.exe
+switchMethod=lShift
+
+[hotkey.toEnglish]
+enabled=true
+hotkey=Esc
+targetState=EN
+processNames=WindowsTerminal.exe|Code.exe|Obsidian.exe
+passThrough=true
+switchMethod=lShift
+sendAfterSwitch=
+
+[hotkey.toggle]
+enabled=true
+hotkey=RAlt Up
+targetState=TOGGLE
+passThrough=false
+switchMethod=lShift
 ```
 
 字段说明：
 
-- `profile`：输入法配置档，当前支持 `microsoftPinyin` 和 `wechatInput`。
+- `profile`：输入法配置档，当前支持 `microsoftPinyin`、`wechatInput` 和 `doubaoInput`。豆包输入法按转换码奇偶识别状态，实际切换使用左 Shift。
 - `[general]` 下的 `switchMethod`：默认切换方式，支持 `dll`、`lShift`、`rShift`、`ctrlSpace`。
 - `[hotkey.*]` 下的 `switchMethod`：可选；覆盖单个热键的切换方式，省略时使用 `[general]` 的默认值。
 - `checkTimeout`：读取输入法状态的超时时间，单位毫秒。
@@ -304,7 +317,7 @@ AHK 自定义组合键使用 `前缀键 & 触发键` 格式，例如 `hotkey=Esc
 ```ini
 [windowInfo]
 enabled=true
-hotkey=#!i
+hotkey=#x
 copyToClipboard=true
 ```
 
@@ -322,7 +335,7 @@ enabled=true
 closeHotkey=#q
 nextHotkey=#j
 previousHotkey=#k
-switchMode=managed
+switchMode=system
 waitSeconds=1
 previewSeconds=0.6
 previewMaxItems=8
@@ -345,6 +358,8 @@ previewWidth=760
 `switchMode=managed` 且 `nextHotkey` / `previousHotkey` 使用 Win 组合键时，预览窗口会在按住 Win 期间持续显示，松开 Win 后立即消失，中间可以继续按对应按键循环切换目标窗口。
 
 按键映射位于 `config/keymap.ini`：
+
+当前没有启用按键映射；下面代码块仅为可选规则模板，示例在实际配置文件中处于注释状态。
 
 ```ini
 [keyMap.esc1]
